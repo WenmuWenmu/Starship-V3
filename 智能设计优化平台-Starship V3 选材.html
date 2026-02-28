@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Starship V3 箭体结构设计平台</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- 指定稳定的 React & ReactDOM 版本 -->
+  <script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- Babel for JSX -->
+  <script src="https://unpkg.com/@babel/standalone@7.23.6/babel.min.js"></script>
+  
+  <!-- 引入 prop-types 以及指定稳定的 Recharts 版本以解决 ForwardRef 错误 -->
+  <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+  <script src="https://unpkg.com/recharts@2.1.9/umd/Recharts.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: #ffffff; /* 纯白背景 */
+      color: #334155; /* slate-700 */
+    }
+    /* Custom Scrollbar for Light Theme */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+    const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip: RechartsTooltip, ResponsiveContainer, Cell } = window.Recharts;
+
+    // --- 图标组件 (替换 lucide-react) ---
+    const IconBase = ({ d, children, ...props }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+        {d ? <path d={d} /> : children}
+      </svg>
+    );
+    const Rocket = (props) => <IconBase {...props}><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></IconBase>;
+    const Wind = (props) => <IconBase {...props}><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></IconBase>;
+    const ArrowDown = (props) => <IconBase {...props}><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></IconBase>;
+    const Gauge = (props) => <IconBase {...props}><path d="m12 14 4-4"/><path d="M3.34 16A10 10 0 1 1 20.66 16"/></IconBase>;
+    const Cpu = (props) => <IconBase {...props}><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></IconBase>;
+    const Activity = (props) => <IconBase {...props}><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></IconBase>;
+    const CheckCircle2 = (props) => <IconBase {...props}><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/></IconBase>;
+    const XCircle = (props) => <IconBase {...props}><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></IconBase>;
+    const Zap = (props) => <IconBase {...props}><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></IconBase>;
+    const Info = (props) => <IconBase {...props}><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></IconBase>;
+
+    // --- 数据常量 ---
+    const MATERIALS = [
+      { id: 'steel30X', name: '30X 冷轧不锈钢', E: 190, yield: 850, density: 7.9, cost: 5, heat: 95, color: '#64748b' },
+      { id: 'cfrp', name: '碳纤维复合材料', E: 150, yield: 1200, density: 1.6, cost: 95, heat: 20, color: '#10b981' },
+      { id: 'alli', name: '铝锂合金 (猎鹰9号)', E: 75, yield: 550, density: 2.7, cost: 50, heat: 40, color: '#3b82f6' }
+    ];
+
+    const LOAD_CASES = {
+      maxq: { name: 'Max-Q (最大动压点)', axial: 25, bending: 150, pressure: 6, desc: '承受最大推力与最强空气动力弯矩，失稳风险最高。' },
+      reentry: { name: 'Re-entry (再入大气层)', axial: 2, bending: 250, pressure: 4, desc: '“腹部朝下”姿态，产生极大的侧向气动弯矩。' },
+      landing: { name: 'Landing (筷子夹取)', axial: 15, bending: 50, pressure: 5, desc: '悬停与夹取瞬间，承受不均匀的局部剪力和轴向载荷。' }
+    };
+
+    // --- 主应用组件 ---
+    function App() {
+      const [loadCase, setLoadCase] = useState('maxq');
+      
+      const [thickness, setThickness] = useState(4.0);
+      const [internalPressure, setInternalPressure] = useState(LOAD_CASES['maxq'].pressure);
+      const [axialLoad, setAxialLoad] = useState(LOAD_CASES['maxq'].axial);
+      const [bendingMoment, setBendingMoment] = useState(LOAD_CASES['maxq'].bending);
+
+      const RADIUS = 4.5;
+      const LENGTH = 50;
+      const SAFETY_FACTOR_REQ = 1.4;
+
+      useEffect(() => {
+        const preset = LOAD_CASES[loadCase];
+        setAxialLoad(preset.axial);
+        setBendingMoment(preset.bending);
+        setInternalPressure(preset.pressure);
+      }, [loadCase]);
+
+      const results = useMemo(() => {
+        const t_m = thickness / 1000;
+        const P_Pa = internalPressure * 100000;
+        const F_N = axialLoad * 1000000;
+        const M_Nm = bendingMoment * 1000000;
+
+        return MATERIALS.map(mat => {
+          const E_Pa = mat.E * 1e9;
+          
+          const hoopStress_MPa = (P_Pa * RADIUS) / t_m / 1e6;
+          const hoopMargin = mat.yield / hoopStress_MPa;
+
+          const stressLoad_Pa = (F_N / (2 * Math.PI * RADIUS * t_m)) + (M_Nm / (Math.PI * Math.pow(RADIUS, 2) * t_m));
+          const stressRelief_Pa = (P_Pa * RADIUS) / (2 * t_m);
+          const netCompStress_Pa = Math.max(0, stressLoad_Pa - stressRelief_Pa);
+          const netCompStress_MPa = netCompStress_Pa / 1e6;
+
+          const bucklingCritical_Pa = 0.25 * E_Pa * (t_m / RADIUS);
+          const bucklingCritical_MPa = bucklingCritical_Pa / 1e6;
+          
+          const bucklingMargin = netCompStress_MPa > 0 ? (bucklingCritical_MPa / netCompStress_MPa) : 999;
+
+          const volume_m3 = 2 * Math.PI * RADIUS * t_m * LENGTH;
+          const weight_kg = volume_m3 * (mat.density * 1000);
+
+          const passed = hoopMargin >= SAFETY_FACTOR_REQ && bucklingMargin >= SAFETY_FACTOR_REQ;
+
+          return {
+            ...mat,
+            hoopStress: hoopStress_MPa,
+            hoopMargin,
+            compStress: netCompStress_MPa,
+            bucklingCritical: bucklingCritical_MPa,
+            bucklingMargin,
+            weight: weight_kg / 1000,
+            passed,
+            failReason: !passed ? 
+              (hoopMargin < SAFETY_FACTOR_REQ ? '爆裂危险 (环向屈服)' : '压瘪危险 (轴向失稳)') 
+              : '安全'
+          };
+        });
+      }, [thickness, internalPressure, axialLoad, bendingMoment]);
+
+      const steelResult = results.find(r => r.id === 'steel30X');
+
+      return (
+        <div className="min-h-screen bg-white text-slate-800 p-4 md:p-8 font-sans selection:bg-blue-200">
+          <header className="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-center gap-4 border-b border-slate-200 pb-6">
+            <div className="flex items-center gap-4">
+              <div className="bg-gradient-to-br from-blue-600 to-indigo-700 text-white p-3 rounded-xl shadow-lg shadow-blue-200">
+                <Rocket className="w-8 h-8" />
+              </div>
+              <div>
+                <h1 className="text-3xl font-black tracking-tight text-slate-900 flex items-center gap-2">
+                  Starship V3 箭体结构设计平台
+                </h1>
+                <p className="text-slate-500 mt-1 text-sm flex items-center gap-2">
+                  <Cpu className="w-4 h-4" /> 探索马斯克“气球贮箱”与 30X 不锈钢的工程哲学
+                </p>
+              </div>
+            </div>
+          </header>
+
+          <div className="max-w-7xl mx-auto grid grid-cols-1 xl:grid-cols-12 gap-6">
+            
+            {/* 左侧控制面板 */}
+            <div className="xl:col-span-4 space-y-6">
+              
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 shadow-sm">
+                <h2 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                  <Activity className="w-5 h-5 text-blue-600" /> 飞行工况 (Load Cases)
+                </h2>
+                <div className="grid grid-cols-3 gap-2 mb-3">
+                  {Object.keys(LOAD_CASES).map(key => (
+                    <button
+                      key={key}
+                      onClick={() => setLoadCase(key)}
+                      className={`py-2 px-1 text-xs font-bold rounded-lg transition-all border ${
+                        loadCase === key 
+                          ? 'bg-blue-50 border-blue-500 text-blue-700 shadow-sm' 
+                          : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
+                      }`}
+                    >
+                      {LOAD_CASES[key].name.split(' ')[0]}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed bg-white p-3 rounded-lg border border-slate-200">
+                  {LOAD_CASES[loadCase].desc}
+                </p>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 shadow-sm">
+                <h2 className="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2">
+                  <Gauge className="w-5 h-5 text-emerald-600" /> 结构与载荷参数
+                </h2>
+
+                <div className="space-y-6">
+                  <div>
+                    <div className="flex justify-between items-end mb-2">
+                      <label className="text-sm font-bold text-slate-700">壳体壁厚 (Thickness)</label>
+                      <span className="text-lg font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                        {thickness.toFixed(1)} mm
+                      </span>
+                    </div>
+                    <input 
+                      type="range" min="1.0" max="8.0" step="0.1" value={thickness} 
+                      onChange={(e) => setThickness(Number(e.target.value))}
+                      className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                    />
+                    <div className="flex justify-between text-[10px] text-slate-500 mt-1">
+                      <span>薄如蛋壳 (1mm)</span>
+                      <span>厚重 (8mm)</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-200">
+                    <div className="flex justify-between items-end mb-2">
+                      <label className="text-sm font-bold text-slate-700 flex items-center gap-1">
+                        贮箱内压 (Internal Pressure)
+                      </label>
+                      <span className="text-lg font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                        {internalPressure.toFixed(1)} bar
+                      </span>
+                    </div>
+                    <input 
+                      type="range" min="0" max="10" step="0.5" value={internalPressure} 
+                      onChange={(e) => setInternalPressure(Number(e.target.value))}
+                      className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                    />
+                    <p className="text-xs text-blue-800 mt-2 font-mono bg-blue-50 border border-blue-100 p-2 rounded">
+                      💡 尝试调低内压，观察轴向应力如何导致箭体“失稳压瘪”。
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-end mb-2">
+                      <label className="text-sm font-bold text-slate-700">轴向压力 (Axial Load)</label>
+                      <span className="text-sm font-mono text-slate-500">{axialLoad} MN</span>
+                    </div>
+                    <input 
+                      type="range" min="0" max="50" step="1" value={axialLoad} 
+                      onChange={(e) => setAxialLoad(Number(e.target.value))}
+                      className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-slate-600"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-end mb-2">
+                      <label className="text-sm font-bold text-slate-700">气动弯矩 (Bending Moment)</label>
+                      <span className="text-sm font-mono text-slate-500">{bendingMoment} MN·m</span>
+                    </div>
+                    <input 
+                      type="range" min="0" max="400" step="10" value={bendingMoment} 
+                      onChange={(e) => setBendingMoment(Number(e.target.value))}
+                      className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-slate-600"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 右侧结果面板 */}
+            <div className="xl:col-span-8 space-y-6">
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                
+                {/* 物理示意图 */}
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 shadow-sm relative overflow-hidden flex flex-col items-center justify-center min-h-[300px]">
+                  <div className="absolute top-4 left-4 text-xs font-mono text-slate-500 bg-white px-2 py-1 rounded border border-slate-200 z-10">
+                    星舰筒段受力示意图 (30X 不锈钢)
+                  </div>
+                  
+                  <div className="relative w-40 h-56 mt-4">
+                    <div 
+                      className={`absolute inset-0 rounded-md border-[3px] transition-all duration-300 flex items-center justify-center overflow-hidden
+                        ${!steelResult.passed && steelResult.failReason.includes('失稳') ? 'border-red-500 scale-x-110 scale-y-95 opacity-80' : 'border-slate-300'}
+                        ${!steelResult.passed && steelResult.failReason.includes('爆裂') ? 'border-red-500 scale-105 opacity-80' : ''}
+                      `}
+                      style={{ background: 'linear-gradient(90deg, #cbd5e1 0%, #f8fafc 50%, #cbd5e1 100%)' }}
+                    >
+                      {internalPressure > 0 && (
+                        <div className="absolute inset-0 flex items-center justify-between px-2 opacity-60">
+                          <Wind className="w-6 h-6 text-blue-600 rotate-180" />
+                          <Wind className="w-6 h-6 text-blue-600" />
+                        </div>
+                      )}
+                    </div>
+                    
+                    {axialLoad > 0 && (
+                      <div className="absolute -top-8 left-0 right-0 flex justify-center gap-4 text-orange-600 animate-pulse">
+                        <ArrowDown className="w-6 h-6" />
+                        <ArrowDown className="w-6 h-6" />
+                      </div>
+                    )}
+
+                    {bendingMoment > 0 && (
+                      <div className="absolute -right-12 top-1/2 -translate-y-1/2 flex flex-col items-center text-purple-600 opacity-80">
+                        <svg width="40" height="80" viewBox="0 0 40 80" className="transform rotate-180">
+                          <path d="M 30 10 Q 10 40 30 70" fill="none" stroke="currentColor" strokeWidth="3" markerEnd="url(#arrowhead)"/>
+                          <defs>
+                            <marker id="arrowhead" markerWidth="5" markerHeight="5" refX="2" refY="2" orient="auto">
+                              <polygon points="0 0, 4 2, 0 4" fill="currentColor"/>
+                            </marker>
+                          </defs>
+                        </svg>
+                        <span className="text-[10px] font-mono font-bold mt-1">M</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-8 flex gap-4 w-full px-4">
+                    <div className="flex-1 bg-white p-3 rounded-xl border border-slate-200 text-center shadow-sm">
+                      <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">环向爆裂安全系数</div>
+                      <div className={`text-xl font-mono font-black ${steelResult.hoopMargin >= SAFETY_FACTOR_REQ ? 'text-emerald-600' : 'text-red-600'}`}>
+                        {steelResult.hoopMargin.toFixed(2)}
+                      </div>
+                      <div className="text-[10px] text-slate-400">要求 &ge; {SAFETY_FACTOR_REQ}</div>
+                    </div>
+                    <div className="flex-1 bg-white p-3 rounded-xl border border-slate-200 text-center shadow-sm">
+                      <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">轴向失稳安全系数</div>
+                      <div className={`text-xl font-mono font-black ${steelResult.bucklingMargin >= SAFETY_FACTOR_REQ ? 'text-emerald-600' : 'text-red-600'}`}>
+                        {steelResult.bucklingMargin === 999 ? '∞' : steelResult.bucklingMargin.toFixed(2)}
+                      </div>
+                      <div className="text-[10px] text-slate-400">要求 &ge; {SAFETY_FACTOR_REQ}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* AI 分析 */}
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
+                  <div className="bg-gradient-to-r from-blue-50 to-emerald-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center">
+                    <h3 className="font-bold text-slate-800 flex items-center gap-2">
+                      <Zap className="w-5 h-5 text-yellow-500" />
+                      AI 工程决策分析
+                    </h3>
+                    <span className="text-[10px] bg-white px-2 py-1 rounded text-slate-500 font-mono border border-slate-200">SpaceX Architecture</span>
+                  </div>
+                  <div className="p-6 flex-1 flex flex-col justify-between">
+                    <div className="space-y-4 text-sm text-slate-700 leading-relaxed">
+                      <p>
+                        <strong className="text-slate-900">为什么放弃最轻的碳纤维？</strong><br/>
+                        在这个工况下，虽然<span className="text-emerald-600 font-bold">碳纤维(CFRP)</span>的理论结构重量最轻，但它存在致命缺陷：造价高达 $135/kg，且无法承受重返大气层的超高热量（需要额外附加极其沉重的防热盾）。
+                      </p>
+                      <p>
+                        <strong className="text-slate-900">30X 不锈钢的降维打击：</strong><br/>
+                        SpaceX 定制的 30X 不锈钢虽然密度大（导致当前截面重达 <span className="font-mono font-bold text-blue-700">{steelResult.weight.toFixed(1)} 吨</span>），但材料成本极低（$3/kg），熔点极高（大幅减少防热瓦厚度），并且在极低温推进剂下，它的屈服强度会<strong className="text-blue-700">大幅强化</strong>，这使得它成为了整体可重复使用系统的绝对最优解。
+                      </p>
+                      <div className="bg-blue-50 border border-blue-200 p-3 rounded-lg text-blue-800 text-xs flex gap-3">
+                        <Info className="w-5 h-5 shrink-0 text-blue-600" />
+                        <p>注意观察“气球贮箱”原理：当轴向载荷极高时，你可以尝试增加【贮箱内压】。内压带来的拉伸力会中和轴向压缩，从而提高轴向失稳的安全系数，防止箭体压瘪变弯！</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 对比表格与图表 */}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 shadow-sm">
+                 <h3 className="text-sm font-bold text-slate-800 mb-4 uppercase tracking-wider flex items-center gap-2">
+                    <Gauge className="w-4 h-4 text-slate-500" /> 多材料方案对比 (当前壁厚: {thickness}mm)
+                 </h3>
+                 
+                 <div className="overflow-x-auto mb-6 bg-white rounded-lg border border-slate-200 shadow-sm">
+                    <table className="w-full text-sm text-left whitespace-nowrap">
+                      <thead className="text-[10px] text-slate-500 uppercase bg-slate-50 border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3 font-medium">材料</th>
+                          <th className="px-4 py-3 font-medium text-right">结构重量</th>
+                          <th className="px-4 py-3 font-medium text-center">状态</th>
+                          <th className="px-4 py-3 font-medium text-right">环向应力 / 屈服极限</th>
+                          <th className="px-4 py-3 font-medium text-right">净压应力 / 临界失稳</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {results.map((r) => (
+                          <tr key={r.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="px-4 py-3 font-bold flex items-center gap-2 text-slate-800">
+                              <span className="w-3 h-3 rounded-full" style={{ backgroundColor: r.color }}></span>
+                              {r.name}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono text-slate-600">{r.weight.toFixed(1)} t</td>
+                            <td className="px-4 py-3 text-center">
+                              {r.passed 
+                                ? <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-full border border-emerald-200"><CheckCircle2 className="w-3 h-3"/> 合格</span>
+                                : <span className="inline-flex items-center gap-1 text-xs font-bold text-red-700 bg-red-50 px-2 py-1 rounded-full border border-red-200"><XCircle className="w-3 h-3"/> {r.failReason}</span>
+                              }
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono text-slate-600">
+                              <span className="text-slate-900 font-bold">{r.hoopStress.toFixed(0)}</span> / {r.yield} MPa
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono text-slate-600">
+                              {r.compStress <= 0 ? (
+                                <span className="text-slate-400 italic">纯拉伸无压缩</span>
+                              ) : (
+                                <><span className="text-slate-900 font-bold">{r.compStress.toFixed(0)}</span> / {r.bucklingCritical.toFixed(0)} MPa</>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                 </div>
+
+                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 h-64">
+                    <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col shadow-sm">
+                      <div className="text-xs font-bold text-slate-500 mb-2 text-center">强度失效风险 (环向应力 vs 屈服强度)</div>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={results} margin={{ top: 20, right: 10, left: 0, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                          <XAxis dataKey="name" stroke="#64748b" fontSize={10} tickFormatter={(v)=>v.split(' ')[0]} />
+                          <YAxis stroke="#64748b" fontSize={10} />
+                          <RechartsTooltip cursor={{fill: '#f1f5f9'}} contentStyle={{backgroundColor: '#ffffff', borderColor: '#e2e8f0', fontSize: '12px', color: '#0f172a'}} />
+                          <Bar dataKey="hoopStress" name="当前环向应力 (MPa)" radius={[4, 4, 0, 0]}>
+                            {results.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.hoopMargin < SAFETY_FACTOR_REQ ? '#ef4444' : entry.color} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+
+                    <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col shadow-sm">
+                      <div className="text-xs font-bold text-slate-500 mb-2 text-center">失稳压瘪风险 (净压应力 vs 临界失稳应力)</div>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={results} margin={{ top: 20, right: 10, left: 0, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                          <XAxis dataKey="name" stroke="#64748b" fontSize={10} tickFormatter={(v)=>v.split(' ')[0]} />
+                          <YAxis stroke="#64748b" fontSize={10} />
+                          <RechartsTooltip cursor={{fill: '#f1f5f9'}} contentStyle={{backgroundColor: '#ffffff', borderColor: '#e2e8f0', fontSize: '12px', color: '#0f172a'}} />
+                          <Bar dataKey="compStress" name="净压应力 (MPa)" radius={[4, 4, 0, 0]}>
+                            {results.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.bucklingMargin < SAFETY_FACTOR_REQ ? '#ef4444' : '#f97316'} />
+                            ))}
+                          </Bar>
+                          <Bar dataKey="bucklingCritical" name="临界失稳极限 (MPa)" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                 </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
